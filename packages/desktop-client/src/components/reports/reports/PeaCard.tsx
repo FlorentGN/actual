@@ -336,7 +336,9 @@ function PeaSummaryContent({
   const securityByPayeeId = new Map(
     data.config.securities.map(security => [security.payeeId, security]),
   );
-  const historySeries = peaHistorySeries(data.history, closesByPayeeId);
+  // data.history can be undefined when the budget worker still serves
+  // a handler from before the field existed; skip the chart then.
+  const historySeries = peaHistorySeries(data.history ?? [], closesByPayeeId);
   const latestQuoteTimestamp = summary.positions.reduce<string | null>(
     (latest, position) =>
       position.quote && (latest == null || position.quote.timestamp > latest)
