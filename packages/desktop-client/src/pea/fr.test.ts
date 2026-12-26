@@ -9,6 +9,7 @@ import { peaFrenchTranslations, registerPeaFrenchTranslations } from './fr';
 // The PEA strings live in these files; the dashboard menu entry is the only
 // PEA string in Overview.tsx, so it is extracted by its PEA mention.
 const peaSourceFiles = [
+  '../components/accounts/PeaAccountHeaderValue.tsx',
   '../components/reports/reports/PeaCard.tsx',
   '../components/reports/reports/peaDisplay.ts',
   '../components/reports/reports/peaQuotes.ts',

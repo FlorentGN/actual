@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
@@ -8,24 +8,15 @@ import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { Tooltip } from '@actual-app/components/tooltip';
 import { View } from '@actual-app/components/view';
-import { send } from '@actual-app/core/platform/client/connection';
 import type { PeaSummaryResponse } from '@actual-app/core/server/pea/app';
-import {
-  parsePeaConfig,
-  peaAccountIdPref,
-  peaQuotesUrlPref,
-  peaSecuritiesPref,
-} from '@actual-app/core/shared/pea/config';
 import type { PeaConfigErrorCode } from '@actual-app/core/shared/pea/config';
 import type {
   PeaOperationType,
   PeaParseErrorCode,
-  PeaQuote,
   PeaRecentTransaction,
   PeaSummary,
 } from '@actual-app/core/shared/pea/types';
 import type { PeaWidget } from '@actual-app/core/types/models';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import {
   CartesianGrid,
@@ -46,14 +37,15 @@ import { ReportCard } from '#components/reports/ReportCard';
 import { ReportCardName } from '#components/reports/ReportCardName';
 import { useFormat } from '#hooks/useFormat';
 import { usePayeesById } from '#hooks/usePayees';
-import { useSyncedPref } from '#hooks/useSyncedPref';
 
 import {
   peaAllocationRows,
   peaBreakdown,
+  peaChartPoints,
   peaContributionFraction,
   peaDayChangeFraction,
   peaDayContributionFraction,
+  peaEndLabelOffsets,
   peaGlobalResult,
   peaHistorySeries,
   peaMalformedReasonCounts,
@@ -67,8 +59,8 @@ import {
   peaUnrealizedFractionOfCost,
 } from './peaDisplay';
 import type { PeaSign } from './peaDisplay';
-import { fetchPeaQuoteHistory, fetchPeaQuotes } from './peaQuotes';
 import type { PeaQuoteFailure, PeaQuoteFailureReason } from './peaQuotes';
+import { usePeaQuoteHistory, usePeaQuotes, usePeaSummary } from './usePeaData';
 
 // PEA tracking card (fork). One widget showing the whole PEA summary,
 // mirroring the Grist "Suivi du PEA" dashboard in the Actual style:
@@ -88,7 +80,6 @@ import type { PeaQuoteFailure, PeaQuoteFailureReason } from './peaQuotes';
 // serve a summary without the history, recent-transactions or
 // breakdown fields, and the card must still render.
 
-const QUOTES_REFETCH_INTERVAL_MS = 5 * 60 * 1000;
 const DASH = '—';
 const BULLET = '•';
 
@@ -103,82 +94,6 @@ const allocationColors = [
   theme.chartQual8,
   theme.chartQual9,
 ];
-
-export function usePeaSummary(quotes?: Record<string, PeaQuote>) {
-  return useQuery({
-    queryKey: ['pea', 'summary', quotes ?? null],
-    queryFn: async (): Promise<PeaSummaryResponse> => {
-      return await send('pea-get-summary', { quotes });
-    },
-    placeholderData: keepPreviousData,
-  });
-}
-
-export function usePeaQuotes() {
-  const [accountIdPref] = useSyncedPref(peaAccountIdPref);
-  const [securitiesPref] = useSyncedPref(peaSecuritiesPref);
-  const [quotesUrlPref] = useSyncedPref(peaQuotesUrlPref);
-  const config = parsePeaConfig({
-    accountId: accountIdPref,
-    securities: securitiesPref,
-    quotesUrl: quotesUrlPref,
-  }).config;
-  const { securities, quotesUrl } = config;
-
-  const query = useQuery({
-    queryKey: [
-      'pea',
-      'quotes',
-      quotesUrl,
-      securities.map(security => `${security.payeeId}:${security.ticker}`),
-    ],
-    queryFn: async () => {
-      if (!quotesUrl) {
-        throw new Error('Quotes proxy URL is not configured');
-      }
-      return await fetchPeaQuotes(securities, quotesUrl);
-    },
-    enabled: quotesUrl != null && securities.length > 0,
-    refetchInterval: QUOTES_REFETCH_INTERVAL_MS,
-    refetchIntervalInBackground: false,
-    staleTime: 60 * 1000,
-    placeholderData: keepPreviousData,
-    retry: false,
-  });
-
-  return { query, config };
-}
-
-export function usePeaQuoteHistory() {
-  const [accountIdPref] = useSyncedPref(peaAccountIdPref);
-  const [securitiesPref] = useSyncedPref(peaSecuritiesPref);
-  const [quotesUrlPref] = useSyncedPref(peaQuotesUrlPref);
-  const config = parsePeaConfig({
-    accountId: accountIdPref,
-    securities: securitiesPref,
-    quotesUrl: quotesUrlPref,
-  }).config;
-  const { securities, quotesUrl } = config;
-
-  return useQuery({
-    queryKey: [
-      'pea',
-      'quote-history',
-      quotesUrl,
-      securities.map(security => `${security.payeeId}:${security.ticker}`),
-    ],
-    queryFn: async () => {
-      if (!quotesUrl) {
-        throw new Error('Quotes proxy URL is not configured');
-      }
-      return await fetchPeaQuoteHistory(securities, quotesUrl);
-    },
-    enabled: quotesUrl != null && securities.length > 0,
-    staleTime: 60 * 60 * 1000,
-    placeholderData: keepPreviousData,
-    retry: false,
-  });
-}
 
 type PeaCardProps = {
   widgetId: string;
@@ -1696,47 +1611,78 @@ function ScrollTable({
   columns: ScrollTableColumn[];
   children: ReactNode;
 }) {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+  const updateScrollHint = () => {
+    const el = scrollRef.current;
+    setCanScrollRight(
+      el != null && el.scrollLeft + el.clientWidth < el.scrollWidth - 1,
+    );
+  };
+  useEffect(() => {
+    updateScrollHint();
+    window.addEventListener('resize', updateScrollHint);
+    return () => window.removeEventListener('resize', updateScrollHint);
+  });
   return (
-    <View
-      style={{
-        ...styles.horizontalScrollbar,
-        overflowX: 'auto',
-        flexShrink: 0,
-      }}
-    >
-      <table
+    <View style={{ position: 'relative', flexShrink: 0 }}>
+      <View
+        ref={scrollRef}
+        onScroll={updateScrollHint}
         style={{
-          width: '100%',
-          minWidth,
-          borderCollapse: 'collapse',
-          fontSize: 13,
+          ...styles.horizontalScrollbar,
+          overflowX: 'auto',
+          flexShrink: 0,
         }}
       >
-        <thead>
-          <tr>
-            {columns.map(column => (
-              <th
-                key={column.label}
-                scope="col"
-                style={{
-                  padding: '4px 8px',
-                  textAlign: column.align ?? 'right',
-                  fontSize: 11,
-                  fontWeight: 600,
-                  color: theme.pageTextSubdued,
-                  textTransform: 'uppercase',
-                  letterSpacing: 0.4,
-                  whiteSpace: 'nowrap',
-                  lineHeight: 1.4,
-                }}
-              >
-                {column.label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        {children}
-      </table>
+        <table
+          style={{
+            width: '100%',
+            minWidth,
+            borderCollapse: 'collapse',
+            fontSize: 13,
+          }}
+        >
+          <thead>
+            <tr>
+              {columns.map(column => (
+                <th
+                  key={column.label}
+                  scope="col"
+                  style={{
+                    padding: '4px 8px',
+                    textAlign: column.align ?? 'right',
+                    fontSize: 11,
+                    fontWeight: 600,
+                    color: theme.pageTextSubdued,
+                    textTransform: 'uppercase',
+                    letterSpacing: 0.4,
+                    whiteSpace: 'nowrap',
+                    lineHeight: 1.4,
+                  }}
+                >
+                  {column.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          {children}
+        </table>
+      </View>
+      {canScrollRight && (
+        <View
+          aria-hidden
+          style={{
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            width: 40,
+            pointerEvents: 'none',
+            background: `linear-gradient(to right, transparent, ${theme.cardBackground})`,
+          }}
+        />
+      )}
     </View>
   );
 }
@@ -1859,7 +1805,7 @@ function PeaHistoryChart({
   formatMoney: (cents: number) => string;
   language: string;
 }) {
-  const data = points.map(point => ({
+  const data = peaChartPoints(points).map(point => ({
     month: point.month,
     invested: point.invested / 100,
     value: point.value == null ? null : point.value / 100,
@@ -1886,7 +1832,11 @@ function PeaHistoryChart({
   const finalValue = [...data].reverse().find(point => point.value != null);
   const finalInvested = data[lastIndex];
 
-  const endLabel = (color: string) => (props: LabelProps) => {
+  const labelOffsets = peaEndLabelOffsets(
+    finalInvested?.invested ?? 0,
+    finalValue?.value ?? null,
+  );
+  const endLabel = (color: string, dy: number) => (props: LabelProps) => {
     if (props.index !== lastIndex || typeof props.value !== 'number') {
       return <g />;
     }
@@ -1896,11 +1846,14 @@ function PeaHistoryChart({
       <text
         x={x + 6}
         y={y}
-        dy={4}
+        dy={dy}
         textAnchor="start"
         fontSize={11}
         fontWeight={600}
         fill={color}
+        stroke={theme.cardBackground}
+        strokeWidth={3}
+        paintOrder="stroke"
       >
         {formatMoney(Math.round(props.value * 100))}
       </text>
@@ -1994,7 +1947,10 @@ function PeaHistoryChart({
             >
               <LabelList
                 dataKey="invested"
-                content={endLabel(theme.pageTextSubdued)}
+                content={endLabel(
+                  theme.pageTextSubdued,
+                  labelOffsets.investedDy,
+                )}
               />
             </Line>
             <Line
@@ -2006,7 +1962,10 @@ function PeaHistoryChart({
               dot={false}
               connectNulls={false}
             >
-              <LabelList dataKey="value" content={endLabel(theme.chartQual1)} />
+              <LabelList
+                dataKey="value"
+                content={endLabel(theme.chartQual1, labelOffsets.valueDy)}
+              />
             </Line>
           </LineChart>
         </ResponsiveContainer>
