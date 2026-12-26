@@ -2,7 +2,10 @@ import { parsePeaTags } from './parse-tags';
 
 function errorCodes(notes: string | null, amount: number): string[] {
   const result = parsePeaTags(notes, amount);
-  return result.ok ? [] : result.errors.map(error => error.code);
+  if (result.ok) {
+    return [];
+  }
+  return result.errors.map(error => error.code);
 }
 
 describe('parsePeaTags', () => {

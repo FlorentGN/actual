@@ -1,6 +1,7 @@
 import { parsePeaTags } from './parse-tags';
 import type {
   PeaMalformedTransaction,
+  PeaParseError,
   PeaPosition,
   PeaQuote,
   PeaSecurityResult,
@@ -96,7 +97,10 @@ export function computePeaSummary(
 
   for (const transaction of sorted) {
     const parsed = parsePeaTags(transaction.notes, transaction.amount);
-    const errors = parsed.ok ? [] : [...parsed.errors];
+    const errors: PeaParseError[] = [];
+    if (!parsed.ok) {
+      errors.push(...parsed.errors);
+    }
     if (
       parsed.ok &&
       parsed.operation.type !== 'versement' &&
