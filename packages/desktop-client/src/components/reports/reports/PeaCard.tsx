@@ -27,10 +27,10 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import {
   CartesianGrid,
+  Tooltip as ChartTooltip,
   Line,
   LineChart,
   ResponsiveContainer,
-  Tooltip as ChartTooltip,
   XAxis,
   YAxis,
 } from 'recharts';

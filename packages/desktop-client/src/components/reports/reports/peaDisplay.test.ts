@@ -1,3 +1,4 @@
+import type { PeaMonthlyHistoryPoint } from '@actual-app/core/shared/pea/history';
 import type { PeaSummary } from '@actual-app/core/shared/pea/types';
 import { describe, expect, it } from 'vitest';
 
@@ -142,7 +143,7 @@ describe('peaDisplay', () => {
   });
 
   it('values monthly history and flags months without closes', () => {
-    const history = [
+    const history: PeaMonthlyHistoryPoint[] = [
       {
         month: '2025-01',
         invested: 1_000_000,
