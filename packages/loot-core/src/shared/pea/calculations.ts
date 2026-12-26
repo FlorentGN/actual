@@ -41,6 +41,9 @@ type SecurityState = {
   costBasis: number;
   realizedGain: number;
   dividends: number;
+  soldQuantity: number;
+  soldCost: number;
+  saleProceeds: number;
 };
 
 function dayContribution(quantity: number, quote: PeaQuote): number | null {
@@ -77,6 +80,10 @@ export function computePeaSummary(
   const malformed: PeaMalformedTransaction[] = [];
   const securities = new Map<string, SecurityState>();
   let invested = 0;
+  let deposits = 0;
+  let withdrawals = 0;
+  let purchases = 0;
+  let saleProceeds = 0;
   let cash = 0;
   let dividends = 0;
 
@@ -89,6 +96,9 @@ export function computePeaSummary(
         costBasis: 0,
         realizedGain: 0,
         dividends: 0,
+        soldQuantity: 0,
+        soldCost: 0,
+        saleProceeds: 0,
       };
       securities.set(payeeId, state);
     }
@@ -135,6 +145,11 @@ export function computePeaSummary(
       case 'versement':
       case 'retrait': {
         invested += transaction.amount;
+        if (operation.type === 'versement') {
+          deposits += transaction.amount;
+        } else {
+          withdrawals += Math.abs(transaction.amount);
+        }
         cash += transaction.amount;
         break;
       }
@@ -143,6 +158,7 @@ export function computePeaSummary(
         state.quantity += operation.quantity;
         // The transaction amount is authoritative and includes fees.
         state.costBasis += Math.abs(transaction.amount);
+        purchases += Math.abs(transaction.amount);
         cash += transaction.amount;
         break;
       }
@@ -165,6 +181,10 @@ export function computePeaSummary(
             ? state.costBasis / state.quantity
             : 0;
         const soldCost = averageCostCents * quantity;
+        state.soldQuantity += quantity;
+        state.soldCost += soldCost;
+        state.saleProceeds += transaction.amount;
+        saleProceeds += transaction.amount;
         state.realizedGain += transaction.amount - soldCost;
         state.costBasis -= soldCost;
         state.quantity -= quantity;
@@ -240,14 +260,29 @@ export function computePeaSummary(
       realizedGain: state.realizedGain,
       dividends: state.dividends,
       quantity: state.quantity,
+      soldQuantity: state.soldQuantity,
+      soldCost: state.soldCost,
+      saleProceeds: state.saleProceeds,
     }),
   );
-  const realizedGain =
-    securityResults.reduce((sum, result) => sum + result.realizedGain, 0) +
-    dividends;
+  const salesRealizedGain = securityResults.reduce(
+    (sum, result) => sum + result.realizedGain,
+    0,
+  );
+  const realizedGain = salesRealizedGain + dividends;
+  const positionsCostBasis = openStates.reduce(
+    (sum, state) => sum + state.costBasis,
+    0,
+  );
 
   return {
     invested,
+    deposits,
+    withdrawals,
+    purchases,
+    saleProceeds,
+    salesRealizedGain,
+    positionsCostBasis,
     cash,
     positions,
     securityResults,

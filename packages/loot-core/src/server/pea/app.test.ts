@@ -76,6 +76,9 @@ describe('pea-get-summary', () => {
     expect(result.account).toBeNull();
     expect(result.summary).toBeNull();
     expect(result.configErrors).toEqual([]);
+    expect(result.history).toEqual([]);
+    expect(result.recentTransactions).toEqual([]);
+    expect(result.recentDividends).toEqual([]);
   });
 
   it('reports a missing account without throwing', async () => {
@@ -158,6 +161,28 @@ describe('pea-get-summary', () => {
       invested: 1000000,
       cash: 507500,
       quantitiesByPayeeId: { [payeeId]: 100 },
+    });
+
+    // Recent operations, newest first, malformed buy excluded.
+    expect(
+      result.recentTransactions.map(entry => [entry.date, entry.type]),
+    ).toEqual([
+      ['2025-03-03', 'dividende'],
+      ['2025-01-03', 'achat'],
+      ['2025-01-02', 'versement'],
+    ]);
+    expect(result.recentTransactions[1]).toMatchObject({
+      payeeId,
+      quantity: 100,
+      price: 50,
+      fees: 0,
+      amount: -500000,
+    });
+    expect(result.recentDividends).toHaveLength(1);
+    expect(result.recentDividends[0]).toMatchObject({
+      type: 'dividende',
+      payeeId,
+      amount: 7500,
     });
 
     // The malformed buy is reported and excluded, never silent.
