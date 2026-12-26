@@ -44,6 +44,7 @@ function makeResponse(
     config: { accountId: null, securities: [], quotesUrl: null },
     configErrors: [],
     summary: null,
+    history: [],
     ...overrides,
   };
 }

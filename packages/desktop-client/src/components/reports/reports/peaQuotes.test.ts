@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  buildPeaQuoteHistoryUrl,
   buildPeaQuoteUrl,
+  fetchPeaQuoteHistory,
   fetchPeaQuotes,
   parseYahooChartQuote,
+  parseYahooMonthlyCloses,
 } from './peaQuotes';
 
 // Fictional Yahoo v8 chart payloads for AAA.PA. Sessions are the week
@@ -223,6 +226,74 @@ describe('fetchPeaQuotes', () => {
     expect(result.failures.map(failure => failure.reason)).toEqual([
       'network-error',
       'invalid-response',
+    ]);
+  });
+});
+
+describe('monthly closes', () => {
+  it('builds the history URL with the allowed range and interval', () => {
+    expect(
+      buildPeaQuoteHistoryUrl('https://example.com/quotes/', 'AAA.PA'),
+    ).toBe('https://example.com/quotes/chart/AAA.PA?range=max&interval=1mo');
+  });
+
+  it('parses one close per month and drops null closes', () => {
+    const payload = makePayload({
+      timestamps: [
+        Date.UTC(2025, 10, 3, 8) / 1000,
+        Date.UTC(2025, 11, 1, 8) / 1000,
+        Date.UTC(2026, 0, 5, 8) / 1000,
+      ],
+      closes: [90, null, 101],
+    });
+    expect(parseYahooMonthlyCloses(payload)).toEqual({
+      '2025-11': 90,
+      '2026-01': 101,
+    });
+  });
+
+  it('rejects non-EUR and error payloads', () => {
+    expect(
+      parseYahooMonthlyCloses(makePayload({ meta: { currency: 'USD' } })),
+    ).toBeNull();
+    expect(
+      parseYahooMonthlyCloses({ chart: { error: { code: 'Not Found' } } }),
+    ).toBeNull();
+  });
+
+  it('fetches history per security and isolates failures', async () => {
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () =>
+          makePayload({
+            timestamps: [Date.UTC(2026, 0, 5, 8) / 1000],
+            closes: [101],
+          }),
+      } as unknown as Response)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        json: async () => ({}),
+      } as unknown as Response);
+    const result = await fetchPeaQuoteHistory(
+      [
+        { payeeId: 'payee-a', ticker: 'AAA.PA', isin: null },
+        { payeeId: 'payee-b', ticker: 'BBB.PA', isin: null },
+      ],
+      'https://example.com/quotes',
+      { fetchFn: fetchFn as typeof fetch },
+    );
+    expect(result.closesByPayeeId).toEqual({ 'payee-a': { '2026-01': 101 } });
+    expect(result.failures).toEqual([
+      {
+        payeeId: 'payee-b',
+        ticker: 'BBB.PA',
+        reason: 'http-error',
+        detail: '404',
+      },
     ]);
   });
 });

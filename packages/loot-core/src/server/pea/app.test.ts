@@ -152,6 +152,14 @@ describe('pea-get-summary', () => {
       dayContribution: 10000,
     });
 
+    // Monthly history for the chart, malformed buy excluded.
+    expect(result.history.length).toBeGreaterThan(0);
+    expect(result.history[result.history.length - 1]).toMatchObject({
+      invested: 1000000,
+      cash: 507500,
+      quantitiesByPayeeId: { [payeeId]: 100 },
+    });
+
     // The malformed buy is reported and excluded, never silent.
     expect(summary?.malformed).toHaveLength(1);
     expect(summary?.malformed[0].errors.map(error => error.code)).toContain(

@@ -315,8 +315,8 @@ export function Overview({ dashboard }: OverviewProps) {
     addDashboardWidgetMutation.mutate({
       widget: {
         type,
-        width: 4,
-        height: type === 'sankey-card' ? 3 : 2,
+        width: type === 'pea-card' ? 8 : 4,
+        height: type === 'pea-card' ? 6 : type === 'sankey-card' ? 3 : 2,
         meta,
         dashboard_page_id: dashboard.id,
       },
