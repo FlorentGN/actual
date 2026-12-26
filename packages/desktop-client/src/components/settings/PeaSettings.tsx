@@ -170,7 +170,7 @@ export function PeaSettings() {
     <SettingsGroup
       title={t('PEA tracking')}
       description={t(
-        'Track a French PEA (plan d’épargne en actions) from a dedicated account: the payee represents the security and tags describe each operation.',
+        'Track a French PEA (plan d'épargne en actions) from a dedicated account: the payee represents the security and tags describe each operation.',
       )}
     >
       <SettingsRow
@@ -352,7 +352,7 @@ export function PeaSettings() {
             Tag each transaction of the PEA account with its operation:
             #versement and #retrait for external cash movements, #dividende for
             dividends, and #achat / #vente with quantity, price and fees, for
-            example “#achat #qte:10 #cours:100.00 #frais:1.99”. Buys and
+            example "#achat #qte:10 #cours:100.00 #frais:1.99". Buys and
             withdrawals are negative amounts; sales, dividends and deposits are
             positive.
           </Trans>
