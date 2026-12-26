@@ -6,6 +6,7 @@ import { Block } from '@actual-app/components/block';
 import { Button } from '@actual-app/components/button';
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
+import { Tooltip } from '@actual-app/components/tooltip';
 import { View } from '@actual-app/components/view';
 import { send } from '@actual-app/core/platform/client/connection';
 import type { PeaSummaryResponse } from '@actual-app/core/server/pea/app';
@@ -24,6 +25,15 @@ import type {
 import type { PeaWidget } from '@actual-app/core/types/models';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
+import {
+  CartesianGrid,
+  Tooltip as ChartTooltip,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  XAxis,
+  YAxis,
+} from 'recharts';
 
 import { AnimatedRefresh } from '#components/AnimatedRefresh';
 import { FinancialText } from '#components/FinancialText';
@@ -36,13 +46,17 @@ import { useSyncedPref } from '#hooks/useSyncedPref';
 
 import {
   peaAllocationRows,
+  peaDayChangeFraction,
+  peaFractionOfInvested,
   peaGlobalResult,
+  peaHistorySeries,
   peaMalformedReasonCounts,
   peaRealizedResults,
   peaSecuritiesValue,
   peaSign,
+  peaUnrealizedFraction,
 } from './peaDisplay';
-import { fetchPeaQuotes } from './peaQuotes';
+import { fetchPeaQuoteHistory, fetchPeaQuotes } from './peaQuotes';
 import type { PeaQuoteFailure, PeaQuoteFailureReason } from './peaQuotes';
 
 // PEA tracking card (fork). One widget showing the whole PEA summary,
@@ -104,6 +118,37 @@ export function usePeaQuotes() {
   return { query, config };
 }
 
+export function usePeaQuoteHistory() {
+  const [accountIdPref] = useSyncedPref(peaAccountIdPref);
+  const [securitiesPref] = useSyncedPref(peaSecuritiesPref);
+  const [quotesUrlPref] = useSyncedPref(peaQuotesUrlPref);
+  const config = parsePeaConfig({
+    accountId: accountIdPref,
+    securities: securitiesPref,
+    quotesUrl: quotesUrlPref,
+  }).config;
+  const { securities, quotesUrl } = config;
+
+  return useQuery({
+    queryKey: [
+      'pea',
+      'quote-history',
+      quotesUrl,
+      securities.map(security => `${security.payeeId}:${security.ticker}`),
+    ],
+    queryFn: async () => {
+      if (!quotesUrl) {
+        throw new Error('Quotes proxy URL is not configured');
+      }
+      return await fetchPeaQuoteHistory(securities, quotesUrl);
+    },
+    enabled: quotesUrl != null && securities.length > 0,
+    staleTime: 60 * 60 * 1000,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+}
+
 type PeaCardProps = {
   widgetId: string;
   isEditing?: boolean;
@@ -120,6 +165,7 @@ export function PeaCard({
   const { t } = useTranslation();
   const [nameMenuOpen, setNameMenuOpen] = useState(false);
   const { query: quotesQuery, config } = usePeaQuotes();
+  const historyQuery = usePeaQuoteHistory();
   const summaryQuery = usePeaSummary(quotesQuery.data?.quotesByPayeeId);
   const { data: payeesById = {} } = usePayeesById();
 
@@ -190,6 +236,7 @@ export function PeaCard({
             data={summaryQuery.data}
             payeeName={payeeName}
             quoteFailures={quotesQuery.data?.failures ?? []}
+            closesByPayeeId={historyQuery.data?.closesByPayeeId ?? {}}
           />
         )}
       </View>
@@ -201,10 +248,12 @@ function PeaCardContent({
   data,
   payeeName,
   quoteFailures,
+  closesByPayeeId,
 }: {
   data: PeaSummaryResponse;
   payeeName: (payeeId: string) => string;
   quoteFailures: PeaQuoteFailure[];
+  closesByPayeeId: Record<string, Record<string, number>>;
 }) {
   const { t } = useTranslation();
 
@@ -250,6 +299,7 @@ function PeaCardContent({
           summary={data.summary}
           payeeName={payeeName}
           quoteFailures={quoteFailures}
+          closesByPayeeId={closesByPayeeId}
         />
       )}
     </View>
@@ -261,11 +311,13 @@ function PeaSummaryContent({
   summary,
   payeeName,
   quoteFailures,
+  closesByPayeeId,
 }: {
   data: PeaSummaryResponse;
   summary: PeaSummary;
   payeeName: (payeeId: string) => string;
   quoteFailures: PeaQuoteFailure[];
+  closesByPayeeId: Record<string, Record<string, number>>;
 }) {
   const { t, i18n } = useTranslation();
   const format = useFormat();
@@ -281,6 +333,10 @@ function PeaSummaryContent({
   const mappedPayeeIds = new Set(
     data.config.securities.map(security => security.payeeId),
   );
+  const securityByPayeeId = new Map(
+    data.config.securities.map(security => [security.payeeId, security]),
+  );
+  const historySeries = peaHistorySeries(data.history, closesByPayeeId);
   const latestQuoteTimestamp = summary.positions.reduce<string | null>(
     (latest, position) =>
       position.quote && (latest == null || position.quote.timestamp > latest)
@@ -303,6 +359,14 @@ function PeaSummaryContent({
       : new Intl.NumberFormat(i18n.language, {
           style: 'percent',
           maximumFractionDigits: 1,
+        }).format(fraction);
+  const signedPercent = (fraction: number | null) =>
+    fraction == null
+      ? null
+      : new Intl.NumberFormat(i18n.language, {
+          style: 'percent',
+          maximumFractionDigits: 1,
+          signDisplay: 'exceptZero',
         }).format(fraction);
   const decimal = (value: number, maximumFractionDigits = 4) =>
     new Intl.NumberFormat(i18n.language, { maximumFractionDigits }).format(
@@ -354,7 +418,7 @@ function PeaSummaryContent({
           <Trans>Map payees to tickers in the settings to fetch quotes.</Trans>
         </Block>
       )}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
         <HeadlineFigure
           label={t('Total invested')}
           value={money(summary.invested)}
@@ -366,10 +430,23 @@ function PeaSummaryContent({
               ? money(summary.totalValue)
               : t('Unavailable')
           }
+          detail={
+            summary.quotesComplete && globalResult != null
+              ? signedPercent(peaFractionOfInvested(summary, globalResult))
+              : null
+          }
+          sign={
+            summary.quotesComplete && globalResult != null
+              ? peaSign(globalResult)
+              : undefined
+          }
         />
         <HeadlineFigure
           label={t('Realized gain/loss')}
           value={money(summary.realizedGain, true)}
+          detail={signedPercent(
+            peaFractionOfInvested(summary, summary.realizedGain),
+          )}
           sign={peaSign(summary.realizedGain)}
         />
         <HeadlineFigure
@@ -379,11 +456,44 @@ function PeaSummaryContent({
               ? money(summary.unrealizedGain, true)
               : t('Unavailable')
           }
+          detail={
+            summary.quotesComplete
+              ? signedPercent(
+                  peaFractionOfInvested(summary, summary.unrealizedGain),
+                )
+              : null
+          }
           sign={
             summary.quotesComplete ? peaSign(summary.unrealizedGain) : undefined
           }
         />
       </View>
+
+      {historySeries.points.length > 1 && (
+        <Section title={t('Value vs invested')}>
+          <PeaHistoryChart
+            points={historySeries.points}
+            currentValue={summary.quotesComplete ? summary.totalValue : null}
+            currentMonth={latestQuoteTimestamp?.slice(0, 7) ?? null}
+            investedLabel={t('Total invested')}
+            valueLabel={t('Current value')}
+            formatMoney={cents => money(cents)}
+            language={i18n.language}
+          />
+          {historySeries.missingPayeeIds.length > 0 && (
+            <Block style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+              {t(
+                'Months holding {{names}} have no value: map those payees to tickers in the settings to complete the chart.',
+                {
+                  names: historySeries.missingPayeeIds
+                    .map(payeeId => payeeName(payeeId))
+                    .join(', '),
+                },
+              )}
+            </Block>
+          )}
+        </Section>
+      )}
 
       <Section title={t('Overview')}>
         <Row
@@ -393,6 +503,13 @@ function PeaSummaryContent({
               ? t('Unavailable without quotes')
               : `${money(summary.invested)} + ${money(globalResult, true)} = ${money(summary.totalValue)}`
           }
+          detail={
+            globalResult == null
+              ? undefined
+              : (signedPercent(peaFractionOfInvested(summary, globalResult)) ??
+                undefined)
+          }
+          sign={globalResult == null ? undefined : peaSign(globalResult)}
         />
         <Row label={t('Securities')} value={money(securitiesValue)} />
         <Row label={t('Cash')} value={money(summary.cash)} />
@@ -413,7 +530,16 @@ function PeaSummaryContent({
               key={row.payeeId ?? 'cash'}
               style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}
             >
-              <Block style={{ width: 140, color: theme.pageText }}>
+              <Block
+                style={{
+                  width: 170,
+                  color: theme.pageText,
+                  lineHeight: 1.4,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
                 {row.payeeId ? payeeName(row.payeeId) : t('Cash')}
               </Block>
               <View
@@ -447,90 +573,172 @@ function PeaSummaryContent({
             <Trans>No open position.</Trans>
           </Block>
         ) : (
-          summary.positions.map(position => (
-            <View
-              key={position.payeeId}
-              style={{
-                gap: 2,
-                paddingBottom: 8,
-                borderBottom: `1px solid ${theme.tableBorder}`,
-              }}
-            >
-              <View
-                style={{
-                  flexDirection: 'row',
-                  justifyContent: 'space-between',
-                }}
-              >
-                <Block style={{ fontWeight: 600, color: theme.pageText }}>
-                  {payeeName(position.payeeId)}
-                </Block>
-                <FinancialText>{money(position.value)}</FinancialText>
-              </View>
-              <Block style={{ fontSize: 12, color: theme.pageTextSubdued }}>
-                {t(
-                  'Quantity {{quantity}} · Average cost {{averageCost}} · {{quote}}',
-                  {
-                    quantity: decimal(position.quantity),
-                    averageCost: decimal(position.averageCost, 2),
-                    quote: position.quote
-                      ? t('Quote {{quote}} ({{source}})', {
+          <>
+            {summary.positions.map(position => {
+              const security = securityByPayeeId.get(position.payeeId);
+              const dayFraction = peaDayChangeFraction(position);
+              const unrealizedFraction = peaUnrealizedFraction(position);
+              const name = (
+                <View style={{ gap: 0, minWidth: 0 }}>
+                  <Block
+                    style={{
+                      fontWeight: 600,
+                      color: theme.pageText,
+                      lineHeight: 1.35,
+                    }}
+                  >
+                    {payeeName(position.payeeId)}
+                  </Block>
+                  {security?.isin && (
+                    <Block
+                      style={{
+                        fontSize: 11,
+                        color: theme.pageTextSubdued,
+                        lineHeight: 1.35,
+                      }}
+                    >
+                      {security.isin}
+                    </Block>
+                  )}
+                </View>
+              );
+              return (
+                <View
+                  key={position.payeeId}
+                  style={{
+                    gap: 3,
+                    paddingBottom: 10,
+                    flexShrink: 0,
+                    borderBottom: `1px solid ${theme.tableBorder}`,
+                  }}
+                >
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      alignItems: 'flex-start',
+                      gap: 10,
+                    }}
+                  >
+                    {position.quote ? (
+                      <Tooltip
+                        content={t('Quote {{quote}} ({{source}}) · {{time}}', {
                           quote: decimal(position.quote.price, 2),
                           source: position.quote.source,
-                        })
-                      : quoteUnavailableLabel(
-                          failureByPayeeId.get(position.payeeId),
-                          mappedPayeeIds.has(position.payeeId),
-                          t,
-                        ),
-                  },
-                )}
-              </Block>
-              <View
-                style={{
-                  flexDirection: 'row',
-                  justifyContent: 'space-between',
-                  fontSize: 12,
-                }}
-              >
-                <Block style={{ color: theme.pageTextSubdued }}>
-                  {t('Allocation {{allocation}}', {
-                    allocation: percent(position.allocation),
-                  })}
-                </Block>
-                <FinancialText
-                  style={{
-                    color:
-                      position.unrealizedGain == null
-                        ? theme.pageTextSubdued
-                        : signColor(peaSign(position.unrealizedGain)),
-                  }}
-                >
-                  {position.unrealizedGain == null
-                    ? t('Unrealized gain/loss unavailable')
-                    : money(position.unrealizedGain, true)}
-                </FinancialText>
-              </View>
-              {position.dayContribution != null ? (
-                <Block
-                  style={{
-                    fontSize: 12,
-                    color: signColor(peaSign(position.dayContribution)),
-                  }}
-                >
-                  {t('Day contribution {{amount}}', {
-                    amount: money(position.dayContribution, true),
-                  })}
-                </Block>
-              ) : (
-                position.quote && (
-                  <Block style={{ fontSize: 12, color: theme.pageTextSubdued }}>
-                    <Trans>Day contribution unavailable</Trans>
+                          time: new Intl.DateTimeFormat(i18n.language, {
+                            dateStyle: 'medium',
+                            timeStyle: 'short',
+                          }).format(new Date(position.quote.timestamp)),
+                        })}
+                      >
+                        {name}
+                      </Tooltip>
+                    ) : (
+                      name
+                    )}
+                    <View style={{ alignItems: 'flex-end', gap: 0 }}>
+                      <FinancialText style={{ lineHeight: 1.35 }}>
+                        {money(position.value)}
+                      </FinancialText>
+                      <Block
+                        style={{
+                          fontSize: 11,
+                          color: theme.pageTextSubdued,
+                          lineHeight: 1.35,
+                        }}
+                      >
+                        {percent(position.allocation)}
+                      </Block>
+                    </View>
+                  </View>
+                  <Block
+                    style={{
+                      fontSize: 12,
+                      color: theme.pageTextSubdued,
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    {t(
+                      'Quantity {{quantity}} · Average cost {{averageCost}} · {{quote}}',
+                      {
+                        quantity: decimal(position.quantity),
+                        averageCost: decimal(position.averageCost, 2),
+                        quote: position.quote
+                          ? t('Quote {{quote}} ({{source}})', {
+                              quote: decimal(position.quote.price, 2),
+                              source: position.quote.source,
+                            })
+                          : quoteUnavailableLabel(
+                              failureByPayeeId.get(position.payeeId),
+                              mappedPayeeIds.has(position.payeeId),
+                              t,
+                            ),
+                      },
+                    )}
                   </Block>
-                )
-              )}
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      fontSize: 12,
+                    }}
+                  >
+                    <Block
+                      style={{
+                        color:
+                          position.dayContribution == null
+                            ? theme.pageTextSubdued
+                            : signColor(peaSign(position.dayContribution)),
+                        lineHeight: 1.45,
+                      }}
+                    >
+                      {position.dayContribution != null
+                        ? t('Day {{percent}} · {{amount}}', {
+                            percent: signedPercent(dayFraction) ?? '',
+                            amount: money(position.dayContribution, true),
+                          })
+                        : position.quote
+                          ? t('Day contribution unavailable')
+                          : ''}
+                    </Block>
+                    <FinancialText
+                      style={{
+                        color:
+                          position.unrealizedGain == null
+                            ? theme.pageTextSubdued
+                            : signColor(peaSign(position.unrealizedGain)),
+                        lineHeight: 1.45,
+                        textAlign: 'right',
+                      }}
+                    >
+                      {position.unrealizedGain == null
+                        ? t('Unrealized gain/loss unavailable')
+                        : `${money(position.unrealizedGain, true)}${unrealizedFraction != null ? ` (${signedPercent(unrealizedFraction)})` : ''}`}
+                    </FinancialText>
+                  </View>
+                </View>
+              );
+            })}
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                gap: 10,
+                paddingTop: 2,
+                flexShrink: 0,
+              }}
+            >
+              <Block style={{ fontWeight: 600, color: theme.pageText }}>
+                <Trans>Total (securities + cash)</Trans>
+              </Block>
+              <FinancialText style={{ fontWeight: 600 }}>
+                {summary.quotesComplete
+                  ? money(summary.totalValue)
+                  : t('Unavailable')}
+              </FinancialText>
             </View>
-          ))
+          </>
         )}
       </Section>
 
@@ -589,33 +797,173 @@ function PeaSummaryContent({
 function HeadlineFigure({
   label,
   value,
+  detail,
   sign,
 }: {
   label: string;
   value: string;
+  detail?: string | null;
   sign?: 'positive' | 'negative' | 'neutral';
 }) {
   return (
-    <View style={{ minWidth: 150, flex: 1, gap: 2 }}>
-      <Block style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+    <View
+      style={{
+        minWidth: 150,
+        flex: 1,
+        gap: 2,
+        padding: 12,
+        borderRadius: 6,
+        border: `1px solid ${theme.tableBorder}`,
+        backgroundColor: theme.cardBackground,
+        flexShrink: 0,
+      }}
+    >
+      <Block
+        style={{ fontSize: 12, color: theme.pageTextSubdued, lineHeight: 1.4 }}
+      >
         {label}
       </Block>
       <FinancialText
         style={{
           ...styles.largeText,
           fontWeight: 500,
+          lineHeight: 1.3,
           color: sign ? signColor(sign) : theme.pageText,
         }}
       >
         {value}
       </FinancialText>
+      {detail && (
+        <Block
+          style={{
+            fontSize: 12,
+            lineHeight: 1.4,
+            color: sign ? signColor(sign) : theme.pageTextSubdued,
+          }}
+        >
+          {detail}
+        </Block>
+      )}
+    </View>
+  );
+}
+
+type PeaHistoryChartPoint = {
+  month: string;
+  invested: number;
+  value: number | null;
+};
+
+function PeaHistoryChart({
+  points,
+  currentValue,
+  currentMonth,
+  investedLabel,
+  valueLabel,
+  formatMoney,
+  language,
+}: {
+  points: PeaHistoryChartPoint[];
+  // Current total value in cents, appended as the latest point when
+  // quotes are complete; null keeps the monthly series as is.
+  currentValue: number | null;
+  // Month of the latest quote, YYYY-MM; the current value point is
+  // only appended for that month.
+  currentMonth: string | null;
+  investedLabel: string;
+  valueLabel: string;
+  formatMoney: (cents: number) => string;
+  language: string;
+}) {
+  const data = points.map(point => ({
+    month: point.month,
+    invested: point.invested / 100,
+    value: point.value == null ? null : point.value / 100,
+  }));
+  if (currentValue != null && currentMonth != null && data.length > 0) {
+    const last = data[data.length - 1];
+    if (last.month === currentMonth) {
+      last.value = currentValue / 100;
+    } else if (currentMonth > last.month) {
+      data.push({
+        month: currentMonth,
+        invested: last.invested,
+        value: currentValue / 100,
+      });
+    }
+  }
+  const monthLabel = (month: string) =>
+    new Intl.DateTimeFormat(language, {
+      month: 'short',
+      year: '2-digit',
+      timeZone: 'UTC',
+    }).format(new Date(`${month}-01T00:00:00.000Z`));
+
+  return (
+    <View style={{ height: 220, flexShrink: 0 }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart
+          data={data}
+          margin={{ top: 8, right: 12, bottom: 0, left: 4 }}
+        >
+          <CartesianGrid stroke={theme.tableBorder} strokeDasharray="3 3" />
+          <XAxis
+            dataKey="month"
+            tickFormatter={monthLabel}
+            tick={{ fill: theme.pageTextSubdued, fontSize: 11 }}
+            minTickGap={40}
+          />
+          <YAxis
+            tickFormatter={value =>
+              new Intl.NumberFormat(language, {
+                notation: 'compact',
+                maximumFractionDigits: 1,
+              }).format(value)
+            }
+            tick={{ fill: theme.pageTextSubdued, fontSize: 11 }}
+            width={52}
+            domain={['auto', 'auto']}
+          />
+          <ChartTooltip
+            formatter={(value, name) => [
+              formatMoney(Math.round(Number(value) * 100)),
+              name,
+            ]}
+            labelFormatter={month => monthLabel(String(month))}
+            contentStyle={{
+              backgroundColor: theme.menuBackground,
+              border: `1px solid ${theme.tableBorder}`,
+              color: theme.menuItemText,
+            }}
+          />
+          <Line
+            type="monotone"
+            dataKey="invested"
+            name={investedLabel}
+            stroke={theme.pageTextSubdued}
+            strokeDasharray="5 4"
+            strokeWidth={2}
+            dot={false}
+            connectNulls={false}
+          />
+          <Line
+            type="monotone"
+            dataKey="value"
+            name={valueLabel}
+            stroke={theme.chartQual1}
+            strokeWidth={2}
+            dot={false}
+            connectNulls={false}
+          />
+        </LineChart>
+      </ResponsiveContainer>
     </View>
   );
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <View style={{ gap: 6 }}>
+    <View style={{ gap: 8, flexShrink: 0 }}>
       <Block
         style={{
           fontSize: 12,

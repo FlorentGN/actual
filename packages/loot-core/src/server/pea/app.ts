@@ -8,6 +8,8 @@ import {
   peaSecuritiesPref,
 } from '#shared/pea/config';
 import type { PeaConfig, PeaConfigError } from '#shared/pea/config';
+import { computePeaMonthlyHistory } from '#shared/pea/history';
+import type { PeaMonthlyHistoryPoint } from '#shared/pea/history';
 import type { PeaQuote, PeaSummary } from '#shared/pea/types';
 
 // Read-only PEA handler: it reads the configuration from the synced
@@ -42,6 +44,9 @@ export type PeaSummaryResponse = {
   configErrors: PeaConfigError[];
   // Null when not configured or when the account is missing.
   summary: PeaSummary | null;
+  // Month-end invested, cash and quantities, for the value chart.
+  // Empty when not configured or when the account is missing.
+  history: PeaMonthlyHistoryPoint[];
 };
 
 export type PeaHandlers = {
@@ -76,6 +81,7 @@ async function getPeaSummary(
       config,
       configErrors,
       summary: null,
+      history: [],
     };
   }
 
@@ -88,6 +94,7 @@ async function getPeaSummary(
       config,
       configErrors,
       summary: null,
+      history: [],
     };
   }
 
@@ -106,6 +113,7 @@ async function getPeaSummary(
       config,
       configErrors,
       summary: null,
+      history: [],
     };
   }
 
@@ -139,5 +147,6 @@ async function getPeaSummary(
     config,
     configErrors,
     summary: computePeaSummary(transactions, input.quotes ?? {}),
+    history: computePeaMonthlyHistory(transactions),
   };
 }

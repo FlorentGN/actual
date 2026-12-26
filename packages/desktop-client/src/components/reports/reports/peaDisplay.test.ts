@@ -1,13 +1,18 @@
+import type { PeaMonthlyHistoryPoint } from '@actual-app/core/shared/pea/history';
 import type { PeaSummary } from '@actual-app/core/shared/pea/types';
 import { describe, expect, it } from 'vitest';
 
 import {
   peaAllocationRows,
+  peaDayChangeFraction,
+  peaFractionOfInvested,
   peaGlobalResult,
+  peaHistorySeries,
   peaMalformedReasonCounts,
   peaRealizedResults,
   peaSecuritiesValue,
   peaSign,
+  peaUnrealizedFraction,
 } from './peaDisplay';
 
 // Fictional summary: invested 10 000, one quoted position worth 6 500
@@ -112,5 +117,60 @@ describe('peaDisplay', () => {
     expect(peaSign(1)).toBe('positive');
     expect(peaSign(-1)).toBe('negative');
     expect(peaSign(0)).toBe('neutral');
+  });
+
+  it('derives day change and unrealized fractions', () => {
+    const position = makeSummary().positions[0];
+    // Previous close 64, price 65.
+    expect(peaDayChangeFraction(position)).toBeCloseTo(1 / 64);
+    expect(
+      peaDayChangeFraction({
+        ...position,
+        quote: { ...position.quote!, dayChangePercent: 2 },
+      }),
+    ).toBeCloseTo(0.02);
+    expect(peaDayChangeFraction({ ...position, quote: null })).toBeNull();
+    expect(peaUnrealizedFraction(position)).toBeCloseTo(0.3);
+    expect(
+      peaUnrealizedFraction({ ...position, unrealizedGain: null }),
+    ).toBeNull();
+  });
+
+  it('expresses amounts as a fraction of invested', () => {
+    const summary = makeSummary();
+    expect(peaFractionOfInvested(summary, 157_500)).toBeCloseTo(0.1575);
+    expect(peaFractionOfInvested(makeSummary({ invested: 0 }), 100)).toBeNull();
+  });
+
+  it('values monthly history and flags months without closes', () => {
+    const history: PeaMonthlyHistoryPoint[] = [
+      {
+        month: '2025-01',
+        invested: 1_000_000,
+        cash: 500_000,
+        quantitiesByPayeeId: { 'payee-a': 100 },
+      },
+      {
+        month: '2025-02',
+        invested: 1_000_000,
+        cash: 400_000,
+        quantitiesByPayeeId: { 'payee-a': 100, 'payee-old': 10 },
+      },
+      {
+        month: '2025-03',
+        invested: 1_000_000,
+        cash: 507_500,
+        quantitiesByPayeeId: { 'payee-a': 100 },
+      },
+    ];
+    const series = peaHistorySeries(history, {
+      'payee-a': { '2025-01': 55, '2025-02': 60, '2025-03': 65 },
+    });
+    expect(series.points).toEqual([
+      { month: '2025-01', invested: 1_000_000, value: 1_050_000 },
+      { month: '2025-02', invested: 1_000_000, value: null },
+      { month: '2025-03', invested: 1_000_000, value: 1_157_500 },
+    ]);
+    expect(series.missingPayeeIds).toEqual(['payee-old']);
   });
 });

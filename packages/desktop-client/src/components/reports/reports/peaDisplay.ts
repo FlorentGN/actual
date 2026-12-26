@@ -1,5 +1,7 @@
+import type { PeaMonthlyHistoryPoint } from '@actual-app/core/shared/pea/history';
 import type {
   PeaParseErrorCode,
+  PeaPosition,
   PeaSecurityResult,
   PeaSummary,
 } from '@actual-app/core/shared/pea/types';
@@ -94,4 +96,88 @@ export function peaSign(value: number): PeaSign {
     return 'negative';
   }
   return 'neutral';
+}
+
+// Day change as a fraction, from the same sources as the day
+// contribution: the source percent first, else the explicit previous
+// close. Null when neither is available, guardrail included.
+export function peaDayChangeFraction(position: PeaPosition): number | null {
+  const quote = position.quote;
+  if (!quote) {
+    return null;
+  }
+  if (quote.dayChangePercent != null) {
+    return quote.dayChangePercent / 100;
+  }
+  if (quote.previousClose != null && quote.previousClose > 0) {
+    return (quote.price - quote.previousClose) / quote.previousClose;
+  }
+  return null;
+}
+
+// Unrealized gain as a fraction of the remaining cost basis.
+export function peaUnrealizedFraction(position: PeaPosition): number | null {
+  if (position.unrealizedGain == null || position.costBasis <= 0) {
+    return null;
+  }
+  return position.unrealizedGain / position.costBasis;
+}
+
+// Amount as a fraction of the invested amount, for the percentages
+// shown under the headline figures. Null when nothing is invested.
+export function peaFractionOfInvested(
+  summary: PeaSummary,
+  amountCents: number,
+): number | null {
+  if (summary.invested <= 0) {
+    return null;
+  }
+  return amountCents / summary.invested;
+}
+
+export type PeaHistorySeriesPoint = {
+  month: string;
+  // Invested at month end, in cents.
+  invested: number;
+  // Securities at monthly closes plus cash, in cents; null when a
+  // security held that month has no mapped ticker or no close.
+  value: number | null;
+};
+
+export type PeaHistorySeries = {
+  points: PeaHistorySeriesPoint[];
+  // Payees held in some month without a monthly close, so those
+  // months have no value. Mapping sold securities too fills them.
+  missingPayeeIds: string[];
+};
+
+// Values the monthly history with monthly closes keyed by payee id.
+// A month is only valued when every security held that month has a
+// close for that exact month; nothing is carried over or invented.
+export function peaHistorySeries(
+  history: PeaMonthlyHistoryPoint[],
+  closesByPayeeId: Record<string, Record<string, number>>,
+): PeaHistorySeries {
+  const missing = new Set<string>();
+  const points = history.map(point => {
+    let value = point.cash;
+    let complete = true;
+    for (const [payeeId, quantity] of Object.entries(
+      point.quantitiesByPayeeId,
+    )) {
+      const close = closesByPayeeId[payeeId]?.[point.month];
+      if (close == null) {
+        complete = false;
+        missing.add(payeeId);
+      } else {
+        value += quantity * close * 100;
+      }
+    }
+    return {
+      month: point.month,
+      invested: point.invested,
+      value: complete ? value : null,
+    };
+  });
+  return { points, missingPayeeIds: [...missing] };
 }

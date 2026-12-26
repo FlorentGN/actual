@@ -304,3 +304,137 @@ export async function fetchPeaQuotes(
   }
   return { quotesByPayeeId, failures, fetchedAt: now().toISOString() };
 }
+
+// Monthly closes for the value chart, through the same proxy with the
+// range=max&interval=1mo combination it allows. One close per calendar
+// month (YYYY-MM, exchange timezone); a null monthly close stays
+// absent, it is never replaced by an older month.
+
+export type PeaMonthlyCloses = Record<string, number>;
+
+export type PeaQuoteHistoryResult = {
+  closesByPayeeId: Record<string, PeaMonthlyCloses>;
+  failures: PeaQuoteFailure[];
+};
+
+export function buildPeaQuoteHistoryUrl(
+  baseUrl: string,
+  ticker: string,
+): string {
+  const base = baseUrl.trim().replace(/\/+$/, '');
+  return `${base}/chart/${encodeURIComponent(ticker)}?range=max&interval=1mo`;
+}
+
+export function parseYahooMonthlyCloses(
+  payload: unknown,
+): PeaMonthlyCloses | null {
+  if (!isRecord(payload) || !isRecord(payload.chart)) {
+    return null;
+  }
+  const chart = payload.chart;
+  if (chart.error != null) {
+    return null;
+  }
+  const result = Array.isArray(chart.result) ? chart.result[0] : null;
+  if (!isRecord(result) || !isRecord(result.meta)) {
+    return null;
+  }
+  const meta = result.meta;
+  if (
+    typeof meta.currency === 'string' &&
+    meta.currency !== '' &&
+    meta.currency.toUpperCase() !== 'EUR'
+  ) {
+    return null;
+  }
+  const timestamps = Array.isArray(result.timestamp) ? result.timestamp : [];
+  const indicators = isRecord(result.indicators) ? result.indicators : null;
+  const quoteSeries =
+    indicators && Array.isArray(indicators.quote) ? indicators.quote[0] : null;
+  const closes =
+    isRecord(quoteSeries) && Array.isArray(quoteSeries.close)
+      ? quoteSeries.close
+      : [];
+  const timeZone =
+    typeof meta.exchangeTimezoneName === 'string'
+      ? meta.exchangeTimezoneName
+      : null;
+  const closesByMonth: PeaMonthlyCloses = {};
+  timestamps.forEach((rawTimestamp, index) => {
+    const timestamp = finiteNumber(rawTimestamp);
+    const close = positiveNumber(closes[index]);
+    if (timestamp != null && close != null) {
+      closesByMonth[exchangeDate(timestamp, timeZone).slice(0, 7)] = close;
+    }
+  });
+  return closesByMonth;
+}
+
+export async function fetchPeaQuoteHistory(
+  securities: PeaSecurity[],
+  quotesUrl: string,
+  options: FetchPeaQuotesOptions = {},
+): Promise<PeaQuoteHistoryResult> {
+  const fetchFn = options.fetchFn ?? fetch;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+
+  const outcomes = await Promise.all(
+    securities.map(async security => {
+      const failure = (
+        reason: PeaQuoteFailureReason,
+        detail: string | null,
+      ): { failure: PeaQuoteFailure } => ({
+        failure: {
+          payeeId: security.payeeId,
+          ticker: security.ticker,
+          reason,
+          detail,
+        },
+      });
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const response = await fetchFn(
+          buildPeaQuoteHistoryUrl(quotesUrl, security.ticker),
+          {
+            method: 'GET',
+            headers: { Accept: 'application/json' },
+            signal: controller.signal,
+          },
+        );
+        if (!response.ok) {
+          return failure('http-error', String(response.status));
+        }
+        let payload: unknown;
+        try {
+          payload = await response.json();
+        } catch {
+          return failure('invalid-response', null);
+        }
+        const closes = parseYahooMonthlyCloses(payload);
+        if (closes == null) {
+          return failure('invalid-response', null);
+        }
+        return { payeeId: security.payeeId, closes };
+      } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') {
+          return failure('timeout', null);
+        }
+        return failure('network-error', null);
+      } finally {
+        clearTimeout(timer);
+      }
+    }),
+  );
+
+  const closesByPayeeId: Record<string, PeaMonthlyCloses> = {};
+  const failures: PeaQuoteFailure[] = [];
+  for (const outcome of outcomes) {
+    if ('failure' in outcome) {
+      failures.push(outcome.failure);
+    } else {
+      closesByPayeeId[outcome.payeeId] = outcome.closes;
+    }
+  }
+  return { closesByPayeeId, failures };
+}

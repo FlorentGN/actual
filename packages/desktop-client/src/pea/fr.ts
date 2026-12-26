@@ -16,7 +16,6 @@ export const peaFrenchTranslations: Record<string, string> = {
     'Compte qui porte les opérations du PEA. Un compte hors budget est recommandé.',
   'Add a security': 'Ajouter une valeur',
   Allocation: 'Allocation',
-  'Allocation {{allocation}}': 'Allocation {{allocation}}',
   'Amount does not match quantity × price ± fees':
     'Le montant ne correspond pas à quantité × cours ± frais',
   'Amount sign does not match the operation':
@@ -27,7 +26,7 @@ export const peaFrenchTranslations: Record<string, string> = {
   'Current value': 'Valeur actuelle',
   'Day contribution': 'Contribution du jour',
   'Day contribution unavailable': 'Contribution du jour indisponible',
-  'Day contribution {{amount}}': 'Contribution du jour {{amount}}',
+  'Day {{percent}} · {{amount}}': 'Séance {{percent}} · {{amount}}',
   'Dividends received': 'Dividendes reçus',
   'Duplicated structured tag': 'Tag structuré en double',
   'Fees must not be negative': 'Les frais ne doivent pas être négatifs',
@@ -119,7 +118,13 @@ export const peaFrenchTranslations: Record<string, string> = {
     'Ce compte est dans le budget : les opérations du PEA affecteront votre budget. Un compte hors budget est recommandé, mais le suivi fonctionne quand même.',
   Ticker: 'Ticker',
   'Ticker, e.g. AAA.PA': 'Ticker, par ex. AAA.PA',
+  'Months holding {{names}} have no value: map those payees to tickers in the settings to complete the chart.':
+    'Les mois détenant {{names}} sont sans valeur : associez ces bénéficiaires à des tickers dans les réglages pour compléter le graphique.',
+  'Quote {{quote}} ({{source}}) · {{time}}':
+    'Cours {{quote}} ({{source}}) · {{time}}',
+  'Total (securities + cash)': 'Total (titres + liquidités)',
   'Total invested': 'Montant total placé',
+  'Value vs invested': 'Valeur du PEA vs montant placé',
   'Track a French PEA from a dedicated account: the payee represents the security and tags describe each operation.':
     'Suivez un PEA français depuis un compte dédié : le bénéficiaire représente la valeur et les tags décrivent chaque opération.',
   Unavailable: 'Indisponible',
