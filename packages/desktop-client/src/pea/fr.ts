@@ -32,6 +32,8 @@ export const peaFrenchTranslations: Record<string, string> = {
   'Cash is calculated from the tagged operations (deposits, withdrawals, purchases, sales and dividends); it is not read from the bank account balance.':
     'Les liquidités sont calculées à partir des opérations taguées (versements, retraits, achats, ventes et dividendes) ; elles ne sont pas lues depuis le solde du compte bancaire.',
   'Cash {{cash}}': 'Liquidités {{cash}}',
+  'Cash: {{cash}} · PEA value: {{value}}':
+    'Liquidités : {{cash}} · Valeur du PEA : {{value}}',
   'Collected (sales + dividends)': 'Encaissé (ventes + dividendes)',
   Contribution: 'Contribution',
   'Cost of open positions': 'Coût des positions ouvertes',

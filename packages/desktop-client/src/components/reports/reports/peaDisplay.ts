@@ -325,3 +325,37 @@ export function peaHistorySeries(
   });
   return { points, missingPayeeIds: [...missing] };
 }
+
+// Points actually drawn: leading months without a value (securities
+// held then are not mapped, so no close) only stretch the time axis
+// and crush the valued period against the right edge. Keep one such
+// month as context, drop the rest. The invested line is still exact
+// over the drawn window.
+export function peaChartPoints(
+  points: PeaHistorySeriesPoint[],
+): PeaHistorySeriesPoint[] {
+  const firstValued = points.findIndex(point => point.value != null);
+  if (firstValued <= 1) {
+    return points;
+  }
+  return points.slice(firstValued - 1);
+}
+
+// Vertical offsets for the two end-of-curve labels. When the final
+// value sits close to the invested amount, the labels would overlap
+// and be crossed by both lines, so they are pushed apart, the higher
+// amount up and the lower one down.
+export function peaEndLabelOffsets(
+  invested: number,
+  value: number | null,
+): { investedDy: number; valueDy: number } {
+  if (value == null || invested <= 0) {
+    return { investedDy: 4, valueDy: 4 };
+  }
+  if (Math.abs(value - invested) / invested >= 0.04) {
+    return { investedDy: 4, valueDy: 4 };
+  }
+  return value >= invested
+    ? { investedDy: 14, valueDy: -6 }
+    : { investedDy: -6, valueDy: 14 };
+}

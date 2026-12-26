@@ -5,9 +5,11 @@ import { describe, expect, it } from 'vitest';
 import {
   peaAllocationRows,
   peaBreakdown,
+  peaChartPoints,
   peaContributionFraction,
   peaDayChangeFraction,
   peaDayContributionFraction,
+  peaEndLabelOffsets,
   peaFractionOfInvested,
   peaGlobalResult,
   peaHistorySeries,
@@ -351,5 +353,41 @@ describe('peaDisplay', () => {
     );
     expect(series.points[0].value).toBeNull();
     expect(series.missingPayeeIds).toEqual(['payee-a']);
+  });
+
+  it('chart points drop leading unvalued months but keep one as context', () => {
+    const points = [
+      { month: '2022-11', invested: 100, value: null },
+      { month: '2022-12', invested: 100, value: null },
+      { month: '2023-01', invested: 100, value: null },
+      { month: '2023-02', invested: 100, value: 110 },
+      { month: '2023-03', invested: 100, value: 120 },
+    ];
+    expect(peaChartPoints(points).map(point => point.month)).toEqual([
+      '2023-01',
+      '2023-02',
+      '2023-03',
+    ]);
+    expect(peaChartPoints(points.slice(3))).toEqual(points.slice(3));
+    expect(peaChartPoints([])).toEqual([]);
+  });
+
+  it('end labels are pushed apart only when the amounts are close', () => {
+    expect(peaEndLabelOffsets(100, 130)).toEqual({
+      investedDy: 4,
+      valueDy: 4,
+    });
+    expect(peaEndLabelOffsets(100, 98)).toEqual({
+      investedDy: -6,
+      valueDy: 14,
+    });
+    expect(peaEndLabelOffsets(100, 102)).toEqual({
+      investedDy: 14,
+      valueDy: -6,
+    });
+    expect(peaEndLabelOffsets(100, null)).toEqual({
+      investedDy: 4,
+      valueDy: 4,
+    });
   });
 });

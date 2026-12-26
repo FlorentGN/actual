@@ -53,6 +53,7 @@ import { useSyncServerStatus } from '#hooks/useSyncServerStatus';
 import type { TableRef } from './Account';
 import { Balances } from './Balance';
 import { BalanceHistoryGraph } from './BalanceHistoryGraph';
+import { PeaAccountHeaderValue } from './PeaAccountHeaderValue';
 import { ReconcileMenu, ReconcilingMessage } from './Reconcile';
 
 type AccountHeaderProps = {
@@ -320,6 +321,8 @@ export function AccountHeader({
               isFiltered={isFiltered}
               filteredAmount={filteredAmount}
             />
+
+            <PeaAccountHeaderValue accountId={account?.id} />
           </View>
 
           <BalanceHistoryGraph
