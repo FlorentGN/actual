@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import type { ReactNode } from 'react';
-import type { TFunction } from 'i18next';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Block } from '@actual-app/components/block';
@@ -24,6 +23,7 @@ import type {
 } from '@actual-app/core/shared/pea/types';
 import type { PeaWidget } from '@actual-app/core/types/models';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import type { TFunction } from 'i18next';
 
 import { AnimatedRefresh } from '#components/AnimatedRefresh';
 import { FinancialText } from '#components/FinancialText';
