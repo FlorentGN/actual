@@ -211,7 +211,7 @@ describe('fetchPeaQuotes', () => {
         json: async () => {
           throw new SyntaxError('Unexpected token');
         },
-      } as Response);
+      } as unknown as Response);
 
     const result = await fetchPeaQuotes(
       securities,

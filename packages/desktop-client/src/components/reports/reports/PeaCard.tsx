@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { ReactNode } from 'react';
+import type { TFunction } from 'i18next';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Block } from '@actual-app/components/block';
@@ -742,7 +743,7 @@ function parseErrorLabel(
 function quoteUnavailableLabel(
   failure: PeaQuoteFailure | undefined,
   isMapped: boolean,
-  t: (key: string, options?: Record<string, string>) => string,
+  t: TFunction,
 ): string {
   if (failure) {
     return t('Quote unavailable ({{ticker}}: {{reason}})', {
@@ -759,7 +760,7 @@ function quoteUnavailableLabel(
 function quoteFailureReasonLabel(
   reason: PeaQuoteFailureReason,
   detail: string | null,
-  t: (key: string, options?: Record<string, string>) => string,
+  t: TFunction,
 ): string {
   switch (reason) {
     case 'http-error':
