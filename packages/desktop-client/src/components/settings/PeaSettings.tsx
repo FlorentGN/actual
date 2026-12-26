@@ -170,7 +170,7 @@ export function PeaSettings() {
     <SettingsGroup
       title={t('PEA tracking')}
       description={t(
-        'Track a French PEA (plan d'épargne en actions) from a dedicated account: the payee represents the security and tags describe each operation.',
+        'Track a French PEA from a dedicated account: the payee represents the security and tags describe each operation.',
       )}
     >
       <SettingsRow
