@@ -52,9 +52,12 @@ export type PeaOperation =
       fees: number;
     };
 
+// The `never` fields keep property access valid in this package, which
+// compiles with `strict: false` and therefore does not narrow the union
+// on the boolean discriminant.
 export type PeaParseResult =
-  | { ok: true; operation: PeaOperation }
-  | { ok: false; errors: PeaParseError[] };
+  | { ok: true; operation: PeaOperation; errors?: never }
+  | { ok: false; operation?: never; errors: PeaParseError[] };
 
 // A transaction of the PEA account, reduced to what the calculations need.
 export type PeaTransactionInput = {
