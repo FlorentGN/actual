@@ -26,8 +26,6 @@ void i18n
   .use(resourcesToBackend(loadLanguage))
   .init({
     lng: 'en',
-    // The PEA French overlay is bundled; the rest still loads from the backend.
-    partialBundledLanguages: true,
 
     // allow keys to be phrases having `:`, `.`
     nsSeparator: false,

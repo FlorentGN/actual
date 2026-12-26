@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { createInstance } from 'i18next';
+import type { BackendModule } from 'i18next';
 
 import { peaFrenchTranslations, registerPeaFrenchTranslations } from './fr';
 
@@ -55,6 +56,23 @@ function placeholders(text: string): string[] {
   return [...text.matchAll(/\{\{(\w+)\}\}/g)].map(match => match[1]).sort();
 }
 
+// Stands in for the official bundle downloaded at build time.
+function fakeOfficialBackend(
+  bundle: Record<string, string>,
+  reads: string[],
+): BackendModule {
+  return {
+    type: 'backend',
+    init() {
+      // Nothing to set up.
+    },
+    read(language, _namespace, callback) {
+      reads.push(language);
+      callback(null, language === 'fr' ? bundle : {});
+    },
+  };
+}
+
 describe('PEA French translations', () => {
   it('covers every PEA string used in the code, with no orphan key', () => {
     const usedKeys = extractPeaKeys();
@@ -72,8 +90,9 @@ describe('PEA French translations', () => {
   });
 
   it('renders French in fr and the English key in en, with interpolation', async () => {
+    const reads: string[] = [];
     const instance = createInstance();
-    await instance.init({
+    await instance.use(fakeOfficialBackend({}, reads)).init({
       lng: 'en',
       fallbackLng: false,
       nsSeparator: false,
@@ -102,29 +121,32 @@ describe('PEA French translations', () => {
     expect(instance.t('Total invested')).toBe('Total invested');
   });
 
-  it('re-applies the overlay after the official bundle loads', async () => {
+  it('loads the official French bundle, then overlays the PEA strings', async () => {
+    const reads: string[] = [];
     const instance = createInstance();
-    await instance.init({
-      lng: 'fr',
-      fallbackLng: false,
-      nsSeparator: false,
-      keySeparator: false,
-      interpolation: { escapeValue: false },
-    });
+    await instance
+      .use(
+        fakeOfficialBackend(
+          { Budget: 'Budget officiel', Save: 'Wording officiel' },
+          reads,
+        ),
+      )
+      .init({
+        lng: 'en',
+        fallbackLng: false,
+        nsSeparator: false,
+        keySeparator: false,
+        interpolation: { escapeValue: false },
+      });
     registerPeaFrenchTranslations(instance);
-    expect(instance.t('Save')).toBe('Enregistrer');
 
-    // Simulate the backend delivering the official bundle afterwards.
-    instance.addResourceBundle(
-      'fr',
-      'translation',
-      { Save: 'Official wording' },
-      true,
-      true,
-    );
-    expect(instance.t('Save')).toBe('Official wording');
+    await instance.changeLanguage('fr');
 
-    instance.emit('loaded', { fr: ['translation'] });
+    // The overlay must not short-circuit the official bundle load.
+    expect(reads).toContain('fr');
+    expect(instance.t('Budget')).toBe('Budget officiel');
+    // PEA keys come from the overlay, over the official wording.
     expect(instance.t('Save')).toBe('Enregistrer');
+    expect(instance.t('PEA tracking')).toBe('Suivi du PEA');
   });
 });
