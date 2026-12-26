@@ -110,15 +110,11 @@ describe('PEA French translations', () => {
     expect(instance.t('Total invested')).toBe('Montant total placé');
     expect(instance.t('PEA tracking')).toBe('Suivi du PEA');
     expect(
-      instance.t(
-        'Quantity {{quantity}} · Average cost {{averageCost}} · {{quote}}',
-        {
-          quantity: '10',
-          averageCost: '100.00',
-          quote: 'Cours 110.00 (Yahoo Finance)',
-        },
-      ),
-    ).toBe('Quantité 10 · PRU 100.00 · Cours 110.00 (Yahoo Finance)');
+      instance.t('Day contribution {{amount}} ({{percent}})', {
+        amount: '+100,00 €',
+        percent: '+1,0 %',
+      }),
+    ).toBe('Contribution du jour +100,00 € (+1,0 %)');
 
     await instance.changeLanguage('en');
     expect(instance.t('Total invested')).toBe('Total invested');

@@ -10,7 +10,12 @@ import {
 import type { PeaConfig, PeaConfigError } from '#shared/pea/config';
 import { computePeaMonthlyHistory } from '#shared/pea/history';
 import type { PeaMonthlyHistoryPoint } from '#shared/pea/history';
-import type { PeaQuote, PeaSummary } from '#shared/pea/types';
+import { computePeaRecentTransactions } from '#shared/pea/recent';
+import type {
+  PeaQuote,
+  PeaRecentTransaction,
+  PeaSummary,
+} from '#shared/pea/types';
 
 // Read-only PEA handler: it reads the configuration from the synced
 // preferences, loads the transactions of the configured account and
@@ -47,6 +52,11 @@ export type PeaSummaryResponse = {
   // Month-end invested, cash and quantities, for the value chart.
   // Empty when not configured or when the account is missing.
   history: PeaMonthlyHistoryPoint[];
+  // Most recent valid operations, newest first. Empty when not
+  // configured or when the account is missing.
+  recentTransactions: PeaRecentTransaction[];
+  // Most recent dividends, newest first.
+  recentDividends: PeaRecentTransaction[];
 };
 
 export type PeaHandlers = {
@@ -82,6 +92,8 @@ async function getPeaSummary(
       configErrors,
       summary: null,
       history: [],
+      recentTransactions: [],
+      recentDividends: [],
     };
   }
 
@@ -95,6 +107,8 @@ async function getPeaSummary(
       configErrors,
       summary: null,
       history: [],
+      recentTransactions: [],
+      recentDividends: [],
     };
   }
 
@@ -114,6 +128,8 @@ async function getPeaSummary(
       configErrors,
       summary: null,
       history: [],
+      recentTransactions: [],
+      recentDividends: [],
     };
   }
 
@@ -140,6 +156,7 @@ async function getPeaSummary(
       notes: row.notes ?? null,
     }));
 
+  const recent = computePeaRecentTransactions(transactions);
   return {
     configured: true,
     accountMissing: false,
@@ -148,5 +165,7 @@ async function getPeaSummary(
     configErrors,
     summary: computePeaSummary(transactions, input.quotes ?? {}),
     history: computePeaMonthlyHistory(transactions),
+    recentTransactions: recent.transactions,
+    recentDividends: recent.dividends,
   };
 }

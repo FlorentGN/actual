@@ -2,6 +2,7 @@ import type { PeaMonthlyHistoryPoint } from '@actual-app/core/shared/pea/history
 import type {
   PeaParseErrorCode,
   PeaPosition,
+  PeaRecentTransaction,
   PeaSecurityResult,
   PeaSummary,
 } from '@actual-app/core/shared/pea/types';
@@ -63,12 +64,152 @@ export function peaGlobalResult(summary: PeaSummary): number | null {
   return summary.realizedGain + summary.unrealizedGain;
 }
 
-// Per-security realized results worth listing: any security with a
-// realized gain/loss or dividends, fully sold or still held.
+// Per-security realized results worth listing in the realized-sales
+// table: any security that was sold (even at exactly break-even) or
+// paid dividends, fully sold or still held. Sorted by total result
+// (sales + dividends), worst first, like the Grist dashboard. The
+// sold figures are read tolerantly: an older loot-core worker may
+// serve a summary without them.
 export function peaRealizedResults(summary: PeaSummary): PeaSecurityResult[] {
-  return summary.securityResults.filter(
-    result => result.realizedGain !== 0 || result.dividends !== 0,
-  );
+  return summary.securityResults
+    .filter(
+      result =>
+        (result.soldQuantity ?? 0) > 0 ||
+        result.realizedGain !== 0 ||
+        result.dividends !== 0,
+    )
+    .sort(
+      (a, b) => a.realizedGain + a.dividends - (b.realizedGain + b.dividends),
+    );
+}
+
+export type PeaRealizedTotals = {
+  soldCost: number;
+  saleProceeds: number;
+  realizedGain: number;
+  dividends: number;
+  total: number;
+};
+
+// Column totals of the realized-sales table. Quantities are not
+// summed: shares of different securities do not add up.
+export function peaRealizedTotals(
+  results: PeaSecurityResult[],
+): PeaRealizedTotals {
+  const totals: PeaRealizedTotals = {
+    soldCost: 0,
+    saleProceeds: 0,
+    realizedGain: 0,
+    dividends: 0,
+    total: 0,
+  };
+  for (const result of results) {
+    totals.soldCost += result.soldCost ?? 0;
+    totals.saleProceeds += result.saleProceeds ?? 0;
+    totals.realizedGain += result.realizedGain;
+    totals.dividends += result.dividends;
+    totals.total += result.realizedGain + result.dividends;
+  }
+  return totals;
+}
+
+// Realized gain as a fraction of the cost of the sold shares. Null
+// when nothing was sold (dividends-only row) or when an older worker
+// did not provide the sold cost.
+export function peaRealizedFraction(result: PeaSecurityResult): number | null {
+  const soldCost = result.soldCost ?? 0;
+  if (soldCost <= 0) {
+    return null;
+  }
+  return result.realizedGain / soldCost;
+}
+
+export type PeaBreakdown = {
+  // Null when an older loot-core worker served a summary without the
+  // breakdown fields; the card then shows the cash formula without
+  // numbers instead of inventing them.
+  deposits: number | null;
+  withdrawals: number | null;
+  purchases: number | null;
+  saleProceeds: number | null;
+  salesRealizedGain: number;
+  positionsCostBasis: number;
+};
+
+export function peaBreakdown(summary: PeaSummary): PeaBreakdown {
+  const numberOrNull = (value: number | undefined) =>
+    typeof value === 'number' ? value : null;
+  return {
+    deposits: numberOrNull(summary.deposits),
+    withdrawals: numberOrNull(summary.withdrawals),
+    purchases: numberOrNull(summary.purchases),
+    saleProceeds: numberOrNull(summary.saleProceeds),
+    salesRealizedGain:
+      numberOrNull(summary.salesRealizedGain) ??
+      summary.realizedGain - summary.dividends,
+    positionsCostBasis:
+      numberOrNull(summary.positionsCostBasis) ??
+      summary.positions.reduce((sum, position) => sum + position.costBasis, 0),
+  };
+}
+
+// Day contribution as a fraction of the previous total value (total
+// value minus the day contribution), so the per-position
+// contributions in points add up to it. Null without quotes or
+// without day data.
+export function peaDayContributionFraction(summary: PeaSummary): number | null {
+  if (!summary.quotesComplete || summary.dayContribution == null) {
+    return null;
+  }
+  const previousValue = summary.totalValue - summary.dayContribution;
+  if (previousValue <= 0) {
+    return null;
+  }
+  return summary.dayContribution / previousValue;
+}
+
+// One position's day contribution in points of the previous total
+// value, as a fraction. Null under the same conditions as
+// peaDayContributionFraction, or without a contribution.
+export function peaContributionFraction(
+  summary: PeaSummary,
+  dayContribution: number | null,
+): number | null {
+  if (
+    !summary.quotesComplete ||
+    summary.dayContribution == null ||
+    dayContribution == null
+  ) {
+    return null;
+  }
+  const previousValue = summary.totalValue - summary.dayContribution;
+  if (previousValue <= 0) {
+    return null;
+  }
+  return dayContribution / previousValue;
+}
+
+// Unrealized gain as a fraction of the remaining cost of the open
+// positions. Null without complete quotes or without cost.
+export function peaUnrealizedFractionOfCost(
+  summary: PeaSummary,
+): number | null {
+  if (!summary.quotesComplete) {
+    return null;
+  }
+  const costBasis = peaBreakdown(summary).positionsCostBasis;
+  if (costBasis <= 0) {
+    return null;
+  }
+  return summary.unrealizedGain / costBasis;
+}
+
+// Recent operations as served by the handler, read tolerantly: an
+// older loot-core worker may not send the field at all.
+export function peaRecentRows(
+  rows: PeaRecentTransaction[] | null | undefined,
+): PeaRecentTransaction[] {
+  return rows ?? [];
 }
 
 // Malformed transactions grouped by error code, most frequent first.
@@ -155,11 +296,11 @@ export type PeaHistorySeries = {
 // A month is only valued when every security held that month has a
 // close for that exact month; nothing is carried over or invented.
 export function peaHistorySeries(
-  // Undefined when the budget worker still serves a handler from
-  // before the history field existed (stale cache after an update):
-  // the chart is simply skipped instead of crashing the card.
+  // Tolerated as null/undefined: an older loot-core worker may serve
+  // a summary response without the history field, and the card must
+  // render without the chart instead of crashing.
   history: PeaMonthlyHistoryPoint[] | null | undefined,
-  closesByPayeeId: Record<string, Record<string, number>>,
+  closesByPayeeId: Record<string, Record<string, number>> | null | undefined,
 ): PeaHistorySeries {
   const missing = new Set<string>();
   const points = (history ?? []).map(point => {
@@ -168,7 +309,7 @@ export function peaHistorySeries(
     for (const [payeeId, quantity] of Object.entries(
       point.quantitiesByPayeeId,
     )) {
-      const close = closesByPayeeId[payeeId]?.[point.month];
+      const close = closesByPayeeId?.[payeeId]?.[point.month];
       if (close == null) {
         complete = false;
         missing.add(payeeId);

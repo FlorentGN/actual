@@ -35,7 +35,22 @@ describe('computePeaSummary', () => {
 
     expect(summary.malformed).toEqual([]);
     expect(summary.invested).toBe(expected.invested);
+    expect(summary.deposits).toBe(expected.deposits);
+    expect(summary.withdrawals).toBe(expected.withdrawals);
+    expect(summary.purchases).toBe(expected.purchases);
+    expect(summary.saleProceeds).toBe(expected.saleProceeds);
+    expect(summary.salesRealizedGain).toBe(expected.salesRealizedGain);
+    expect(summary.positionsCostBasis).toBe(expected.positionsCostBasis);
     expect(summary.cash).toBe(expected.cash);
+    // Cash identity: deposits - withdrawals - purchases + sale
+    // proceeds + dividends = cash.
+    expect(
+      summary.deposits -
+        summary.withdrawals -
+        summary.purchases +
+        summary.saleProceeds +
+        summary.dividends,
+    ).toBe(summary.cash);
     expect(summary.realizedGain).toBe(expected.realizedGain);
     expect(summary.dividends).toBe(expected.dividends);
     expect(summary.unrealizedGain).toBeCloseTo(expected.unrealizedGain, 6);
@@ -65,11 +80,25 @@ describe('computePeaSummary', () => {
     );
     expect(results['etf-exemple'].realizedGain).toBe(expected.etf.realizedGain);
     expect(results['etf-exemple'].dividends).toBe(expected.etf.dividends);
+    expect(results['etf-exemple'].soldQuantity).toBe(expected.etf.soldQuantity);
+    expect(results['etf-exemple'].soldCost).toBe(expected.etf.soldCost);
+    expect(results['etf-exemple'].saleProceeds).toBe(expected.etf.saleProceeds);
+    // Sale proceeds - sold cost = realized gain on sales.
+    expect(
+      results['etf-exemple'].saleProceeds - results['etf-exemple'].soldCost,
+    ).toBe(expected.etf.realizedGain);
     expect(results['action-exemple'].quantity).toBe(0);
     expect(results['action-exemple'].realizedGain).toBe(
       expected.share.realizedGain,
     );
     expect(results['action-exemple'].dividends).toBe(expected.share.dividends);
+    expect(results['action-exemple'].soldQuantity).toBe(
+      expected.share.soldQuantity,
+    );
+    expect(results['action-exemple'].soldCost).toBe(expected.share.soldCost);
+    expect(results['action-exemple'].saleProceeds).toBe(
+      expected.share.saleProceeds,
+    );
   });
 
   test('control equation: invested + realized + unrealized = total value', () => {
@@ -136,8 +165,18 @@ describe('computePeaSummary', () => {
     );
     expect(summary.positions).toEqual([]);
     expect(summary.securityResults).toEqual([
-      { payeeId: 'a', realizedGain: 10000, dividends: 0, quantity: 0 },
+      {
+        payeeId: 'a',
+        realizedGain: 10000,
+        dividends: 0,
+        quantity: 0,
+        soldQuantity: 10,
+        soldCost: 100000,
+        saleProceeds: 110000,
+      },
     ]);
+    expect(summary.positionsCostBasis).toBe(0);
+    expect(summary.salesRealizedGain).toBe(10000);
     expect(summary.cash).toBe(10000);
     expect(summary.totalValue).toBe(10000);
     expect(summary.quotesComplete).toBe(true);
@@ -168,6 +207,11 @@ describe('computePeaSummary', () => {
     expect(summary.positions[0].quantity).toBe(10);
     expect(summary.cash).toBe(-100000);
     expect(summary.realizedGain).toBe(0);
+    // The excluded oversell feeds neither the sale aggregates nor the
+    // per-security sold figures.
+    expect(summary.saleProceeds).toBe(0);
+    expect(summary.securityResults[0].soldQuantity).toBe(0);
+    expect(summary.securityResults[0].soldCost).toBe(0);
   });
 
   test('malformed transactions are collected and excluded', () => {
@@ -226,6 +270,10 @@ describe('computePeaSummary', () => {
       {},
     );
     expect(summary.invested).toBe(70000);
+    expect(summary.deposits).toBe(100000);
+    expect(summary.withdrawals).toBe(30000);
+    expect(summary.purchases).toBe(0);
+    expect(summary.saleProceeds).toBe(0);
     expect(summary.cash).toBe(75000);
     expect(summary.dividends).toBe(5000);
     expect(summary.realizedGain).toBe(5000);
@@ -359,6 +407,12 @@ describe('computePeaSummary', () => {
   test('empty input gives an empty summary', () => {
     const summary = computePeaSummary([], {});
     expect(summary.invested).toBe(0);
+    expect(summary.deposits).toBe(0);
+    expect(summary.withdrawals).toBe(0);
+    expect(summary.purchases).toBe(0);
+    expect(summary.saleProceeds).toBe(0);
+    expect(summary.salesRealizedGain).toBe(0);
+    expect(summary.positionsCostBasis).toBe(0);
     expect(summary.cash).toBe(0);
     expect(summary.positions).toEqual([]);
     expect(summary.malformed).toEqual([]);

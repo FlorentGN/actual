@@ -4,15 +4,22 @@ import { describe, expect, it } from 'vitest';
 
 import {
   peaAllocationRows,
+  peaBreakdown,
+  peaContributionFraction,
   peaDayChangeFraction,
+  peaDayContributionFraction,
   peaFractionOfInvested,
   peaGlobalResult,
   peaHistorySeries,
   peaMalformedReasonCounts,
+  peaRealizedFraction,
   peaRealizedResults,
+  peaRealizedTotals,
+  peaRecentRows,
   peaSecuritiesValue,
   peaSign,
   peaUnrealizedFraction,
+  peaUnrealizedFractionOfCost,
 } from './peaDisplay';
 
 // Fictional summary: invested 10 000, one quoted position worth 6 500
@@ -20,6 +27,12 @@ import {
 function makeSummary(overrides: Partial<PeaSummary> = {}): PeaSummary {
   return {
     invested: 1_000_000,
+    deposits: 1_000_000,
+    withdrawals: 0,
+    purchases: 500_000,
+    saleProceeds: 0,
+    salesRealizedGain: 0,
+    positionsCostBasis: 500_000,
     cash: 507_500,
     positions: [
       {
@@ -40,9 +53,33 @@ function makeSummary(overrides: Partial<PeaSummary> = {}): PeaSummary {
       },
     ],
     securityResults: [
-      { payeeId: 'payee-a', realizedGain: 0, dividends: 7_500, quantity: 100 },
-      { payeeId: 'payee-b', realizedGain: -20_000, dividends: 0, quantity: 0 },
-      { payeeId: 'payee-c', realizedGain: 0, dividends: 0, quantity: 10 },
+      {
+        payeeId: 'payee-a',
+        realizedGain: 0,
+        dividends: 7_500,
+        quantity: 100,
+        soldQuantity: 0,
+        soldCost: 0,
+        saleProceeds: 0,
+      },
+      {
+        payeeId: 'payee-b',
+        realizedGain: -20_000,
+        dividends: 0,
+        quantity: 0,
+        soldQuantity: 10,
+        soldCost: 100_000,
+        saleProceeds: 80_000,
+      },
+      {
+        payeeId: 'payee-c',
+        realizedGain: 0,
+        dividends: 0,
+        quantity: 10,
+        soldQuantity: 0,
+        soldCost: 0,
+        saleProceeds: 0,
+      },
     ],
     realizedGain: 7_500,
     dividends: 7_500,
@@ -100,10 +137,128 @@ describe('peaDisplay', () => {
     expect(peaGlobalResult(summary)).toBeNull();
   });
 
-  it('keeps only securities with a realized result or dividends', () => {
+  it('keeps sold or dividend-paying securities, worst total first', () => {
     expect(
       peaRealizedResults(makeSummary()).map(result => result.payeeId),
-    ).toEqual(['payee-a', 'payee-b']);
+    ).toEqual(['payee-b', 'payee-a']);
+  });
+
+  it('keeps a break-even sale and totals the realized table', () => {
+    const summary = makeSummary({
+      securityResults: [
+        {
+          payeeId: 'payee-a',
+          realizedGain: 0,
+          dividends: 0,
+          quantity: 0,
+          soldQuantity: 5,
+          soldCost: 50_000,
+          saleProceeds: 50_000,
+        },
+        {
+          payeeId: 'payee-b',
+          realizedGain: -20_000,
+          dividends: 2_500,
+          quantity: 0,
+          soldQuantity: 10,
+          soldCost: 100_000,
+          saleProceeds: 80_000,
+        },
+      ],
+    });
+    const results = peaRealizedResults(summary);
+    expect(results.map(result => result.payeeId)).toEqual([
+      'payee-b',
+      'payee-a',
+    ]);
+    expect(peaRealizedTotals(results)).toEqual({
+      soldCost: 150_000,
+      saleProceeds: 130_000,
+      realizedGain: -20_000,
+      dividends: 2_500,
+      total: -17_500,
+    });
+    expect(peaRealizedFraction(results[0])).toBeCloseTo(-0.2);
+    expect(peaRealizedFraction(results[1])).toBe(0);
+  });
+
+  it('realized fraction is null without sold cost', () => {
+    const dividendOnly = peaRealizedResults(makeSummary())[1];
+    expect(peaRealizedFraction(dividendOnly)).toBeNull();
+  });
+
+  it('reads the breakdown, tolerating an older worker summary', () => {
+    expect(peaBreakdown(makeSummary())).toEqual({
+      deposits: 1_000_000,
+      withdrawals: 0,
+      purchases: 500_000,
+      saleProceeds: 0,
+      salesRealizedGain: 0,
+      positionsCostBasis: 500_000,
+    });
+    const legacy = makeSummary();
+    // Simulate a summary served by an older loot-core worker.
+    const partial = { ...legacy } as Partial<typeof legacy>;
+    delete partial.deposits;
+    delete partial.withdrawals;
+    delete partial.purchases;
+    delete partial.saleProceeds;
+    delete partial.salesRealizedGain;
+    delete partial.positionsCostBasis;
+    expect(peaBreakdown(partial as typeof legacy)).toEqual({
+      deposits: null,
+      withdrawals: null,
+      purchases: null,
+      saleProceeds: null,
+      // realizedGain 7,500 - dividends 7,500
+      salesRealizedGain: 0,
+      // Sum of the open positions' cost basis.
+      positionsCostBasis: 500_000,
+    });
+  });
+
+  it('day contribution fraction uses the previous total value', () => {
+    const summary = makeSummary();
+    // Total 1,157,500 after a +10,000 day: previous value 1,147,500.
+    expect(peaDayContributionFraction(summary)).toBeCloseTo(10_000 / 1_147_500);
+    expect(peaContributionFraction(summary, 10_000)).toBeCloseTo(
+      10_000 / 1_147_500,
+    );
+    expect(peaContributionFraction(summary, null)).toBeNull();
+    expect(
+      peaDayContributionFraction(makeSummary({ dayContribution: null })),
+    ).toBeNull();
+    expect(
+      peaDayContributionFraction(makeSummary({ quotesComplete: false })),
+    ).toBeNull();
+  });
+
+  it('unrealized fraction of cost uses the positions cost basis', () => {
+    expect(peaUnrealizedFractionOfCost(makeSummary())).toBeCloseTo(0.3);
+    expect(
+      peaUnrealizedFractionOfCost(makeSummary({ quotesComplete: false })),
+    ).toBeNull();
+    expect(
+      peaUnrealizedFractionOfCost(makeSummary({ positionsCostBasis: 0 })),
+    ).toBeNull();
+  });
+
+  it('recent rows tolerate a missing field from an older worker', () => {
+    expect(peaRecentRows(undefined)).toEqual([]);
+    expect(peaRecentRows(null)).toEqual([]);
+    const rows = [
+      {
+        id: 'tx-1',
+        date: '2026-01-02',
+        type: 'dividende' as const,
+        payeeId: 'payee-a',
+        quantity: null,
+        price: null,
+        fees: 0,
+        amount: 7_500,
+      },
+    ];
+    expect(peaRecentRows(rows)).toBe(rows);
   });
 
   it('groups malformed reasons by code, most frequent first', () => {
@@ -174,14 +329,27 @@ describe('peaDisplay', () => {
     expect(series.missingPayeeIds).toEqual(['payee-old']);
   });
 
-  it('tolerates a missing history from an older handler', () => {
+  it('history series tolerates a missing history from an older worker', () => {
     expect(peaHistorySeries(undefined, {})).toEqual({
       points: [],
       missingPayeeIds: [],
     });
-    expect(peaHistorySeries(null, {})).toEqual({
+    expect(peaHistorySeries(null, null)).toEqual({
       points: [],
       missingPayeeIds: [],
     });
+    const series = peaHistorySeries(
+      [
+        {
+          month: '2025-01',
+          invested: 1_000_000,
+          cash: 500_000,
+          quantitiesByPayeeId: { 'payee-a': 100 },
+        },
+      ],
+      undefined,
+    );
+    expect(series.points[0].value).toBeNull();
+    expect(series.missingPayeeIds).toEqual(['payee-a']);
   });
 });

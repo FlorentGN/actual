@@ -106,6 +106,15 @@ export const peaFixtureQuotes: Record<string, PeaQuote> = {
 // Expected summary, in cents unless noted otherwise.
 export const peaFixtureExpected = {
   invested: 950000,
+  deposits: 1000000,
+  withdrawals: 50000,
+  // 5,000 + 3,010 + 1,002
+  purchases: 901200,
+  // 2,095 + 898
+  saleProceeds: 299300,
+  // 493 - 104, dividends excluded
+  salesRealizedGain: 38900,
+  positionsCostBasis: 640800,
   cash: 357600,
   realizedGain: 48400,
   dividends: 9500,
@@ -119,6 +128,10 @@ export const peaFixtureExpected = {
     unrealizedGain: 139200,
     realizedGain: 49300,
     dividends: 7500,
+    soldQuantity: 30,
+    // 30 * 53.40
+    soldCost: 160200,
+    saleProceeds: 209500,
     // 780,000 - 780,000 / 1.02
     dayContribution: 780000 - 780000 / 1.02,
     allocation: 780000 / 1137600,
@@ -127,5 +140,8 @@ export const peaFixtureExpected = {
     quantity: 0,
     realizedGain: -10400,
     dividends: 2000,
+    soldQuantity: 10,
+    soldCost: 100200,
+    saleProceeds: 89800,
   },
 };

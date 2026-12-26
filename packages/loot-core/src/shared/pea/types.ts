@@ -123,13 +123,51 @@ export type PeaSecurityResult = {
   dividends: number;
   // Quantity still held; 0 for a fully sold security.
   quantity: number;
+  // Total quantity sold over the whole history.
+  soldQuantity: number;
+  // Acquisition cost of the sold shares at average cost, in cents,
+  // purchase fees included.
+  soldCost: number;
+  // Sale proceeds received, in cents, sale fees deducted.
+  saleProceeds: number;
+};
+
+// A valid, parsed operation, most recent first in the lists built from
+// it. Amounts are signed cents from the account's point of view.
+export type PeaRecentTransaction = {
+  id: string;
+  // ISO date, YYYY-MM-DD.
+  date: string;
+  type: PeaOperationType;
+  payeeId: string | null;
+  // Number of shares for buys and sales, null otherwise.
+  quantity: number | null;
+  // Execution price per share in euros for buys and sales, null
+  // otherwise.
+  price: number | null;
+  // Broker fees in euros, 0 when the #frais: tag is absent.
+  fees: number;
+  amount: number;
 };
 
 export type PeaSummary = {
   // Deposits minus withdrawals, in cents.
   invested: number;
+  // Total deposits, in cents (positive).
+  deposits: number;
+  // Total withdrawals, in cents (positive amount withdrawn).
+  withdrawals: number;
+  // Total purchase amounts, in cents (positive, fees included).
+  purchases: number;
+  // Total sale proceeds, in cents (positive, fees deducted).
+  saleProceeds: number;
+  // Realized gain/loss on sales only, in cents, dividends excluded.
+  salesRealizedGain: number;
+  // Remaining acquisition cost of the open positions, in cents.
+  positionsCostBasis: number;
   // Cash balance in cents: sum of the signed amounts of every valid
-  // operation.
+  // operation. Identity: deposits - withdrawals - purchases +
+  // saleProceeds + dividends = cash.
   cash: number;
   // Open positions, in first-seen payee order.
   positions: PeaPosition[];
