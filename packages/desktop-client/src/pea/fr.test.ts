@@ -56,7 +56,8 @@ function placeholders(text: string): string[] {
   return [...text.matchAll(/\{\{(\w+)\}\}/g)].map(match => match[1]).sort();
 }
 
-// Stands in for the official bundle downloaded at build time.
+// Stands in for the official bundle downloaded at build time. The read
+// resolves asynchronously, like the dynamic import of a locale chunk.
 function fakeOfficialBackend(
   bundle: Record<string, string>,
   reads: string[],
@@ -68,7 +69,9 @@ function fakeOfficialBackend(
     },
     read(language, _namespace, callback) {
       reads.push(language);
-      callback(null, language === 'fr' ? bundle : {});
+      queueMicrotask(() => {
+        callback(null, language === 'fr' ? bundle : {});
+      });
     },
   };
 }
@@ -124,7 +127,11 @@ describe('PEA French translations', () => {
   it('loads the official French bundle, then overlays the PEA strings', async () => {
     const reads: string[] = [];
     const instance = createInstance();
-    await instance
+    // Same sequence as i18n.ts: init in English without awaiting it,
+    // register the overlay right away, switch to French once the user
+    // preference is applied. The initial English load must not register
+    // the fr bundle, or i18next skips the official one.
+    const initialized = instance
       .use(
         fakeOfficialBackend(
           { Budget: 'Budget officiel', Save: 'Wording officiel' },
@@ -139,6 +146,9 @@ describe('PEA French translations', () => {
         interpolation: { escapeValue: false },
       });
     registerPeaFrenchTranslations(instance);
+    await initialized;
+    expect(reads).toEqual(['en']);
+    expect(instance.hasResourceBundle('fr', 'translation')).toBe(false);
 
     await instance.changeLanguage('fr');
 

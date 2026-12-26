@@ -142,15 +142,18 @@ export const peaFrenchTranslations: Record<string, string> = {
 };
 
 export function registerPeaFrenchTranslations(i18n: I18n) {
-  // Only after the backend loads the official bundle: registering earlier
-  // makes i18next treat fr as already loaded and skip that bundle.
-  i18n.on('loaded', () => {
-    i18n.addResourceBundle(
-      'fr',
-      'translation',
-      peaFrenchTranslations,
-      true,
-      true,
-    );
+  // Only once the backend has loaded the official fr bundle: registering
+  // earlier (e.g. on the initial en load) makes i18next treat fr as
+  // already loaded and skip that bundle.
+  i18n.on('loaded', loaded => {
+    if (loaded.fr?.translation) {
+      i18n.addResourceBundle(
+        'fr',
+        'translation',
+        peaFrenchTranslations,
+        true,
+        true,
+      );
+    }
   });
 }
