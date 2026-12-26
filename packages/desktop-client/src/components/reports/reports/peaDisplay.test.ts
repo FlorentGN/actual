@@ -173,4 +173,15 @@ describe('peaDisplay', () => {
     ]);
     expect(series.missingPayeeIds).toEqual(['payee-old']);
   });
+
+  it('tolerates a missing history from an older handler', () => {
+    expect(peaHistorySeries(undefined, {})).toEqual({
+      points: [],
+      missingPayeeIds: [],
+    });
+    expect(peaHistorySeries(null, {})).toEqual({
+      points: [],
+      missingPayeeIds: [],
+    });
+  });
 });

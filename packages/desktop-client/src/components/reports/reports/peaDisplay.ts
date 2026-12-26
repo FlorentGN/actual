@@ -155,11 +155,14 @@ export type PeaHistorySeries = {
 // A month is only valued when every security held that month has a
 // close for that exact month; nothing is carried over or invented.
 export function peaHistorySeries(
-  history: PeaMonthlyHistoryPoint[],
+  // Undefined when the budget worker still serves a handler from
+  // before the history field existed (stale cache after an update):
+  // the chart is simply skipped instead of crashing the card.
+  history: PeaMonthlyHistoryPoint[] | null | undefined,
   closesByPayeeId: Record<string, Record<string, number>>,
 ): PeaHistorySeries {
   const missing = new Set<string>();
-  const points = history.map(point => {
+  const points = (history ?? []).map(point => {
     let value = point.cash;
     let complete = true;
     for (const [payeeId, quantity] of Object.entries(

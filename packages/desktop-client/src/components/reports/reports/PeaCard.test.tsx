@@ -223,4 +223,36 @@ describe('PeaCard', () => {
     );
     expect(screen.getByLabelText('Refresh quotes')).toBeInTheDocument();
   });
+
+  it('renders when an older handler returns no history field', async () => {
+    const response = makeResponse({
+      configured: true,
+      account: {
+        id: 'account-1',
+        name: 'PEA',
+        offbudget: true,
+        closed: false,
+      },
+      summary: {
+        invested: 1_000_000,
+        cash: 507_500,
+        positions: [],
+        securityResults: [],
+        realizedGain: 0,
+        dividends: 0,
+        unrealizedGain: 0,
+        totalValue: 507_500,
+        dayContribution: null,
+        quotesComplete: true,
+        malformed: [],
+      },
+    });
+    // Simulate a stale budget worker serving the pre-history handler.
+    delete (response as Partial<PeaSummaryResponse>).history;
+    mocks.send.mockResolvedValue(response);
+    renderCard();
+
+    expect(await screen.findByText('Total invested')).toBeInTheDocument();
+    expect(screen.queryByText('Value vs invested')).not.toBeInTheDocument();
+  });
 });
